@@ -1,6 +1,6 @@
 // =====================================================================
 // Medidas DAX — BI Boletim de Urna 2º Turno 2026 (Presidente)
-// Criadas no modelo "Dashboard" via Power BI Modeling MCP.
+// Referência para aplicação no modelo. A edição deste arquivo é independente do PBIX.
 // Tabela host das medidas: 'bi votos_candidato'.
 //
 // Modelo (estrela):
@@ -29,6 +29,14 @@ CALCULATE ( [Total de Votos], 'bi votos_candidato'[tipo_voto] = "Branco" )
 Votos Nulos =
 CALCULATE ( [Total de Votos], 'bi votos_candidato'[tipo_voto] = "Nulo" )
 
+Total de Votos Brasil Territorial =
+CALCULATE (
+    [Total de Votos],
+    REMOVEFILTERS ( 'bi dim_municipio' ),
+    REMOVEFILTERS ( 'bi votos_candidato' ),
+    'bi dim_municipio'[sg_uf] <> "ZZ"
+)
+
 // ---------- Pasta: Participação ----------
 
 Comparecimento =
@@ -38,18 +46,36 @@ Aptos =
 SUM ( 'bi participacao'[qt_aptos] )
 
 Abstencoes =
-SUM ( 'bi participacao'[qt_abstencoes] )
+[Aptos] - [Comparecimento]
 
 // ---------- Pasta: Percentuais ----------
 
 % Validos =
-DIVIDE ( [Votos Validos], [Comparecimento] )
+DIVIDE (
+    CALCULATE (
+        [Votos Validos],
+        REMOVEFILTERS ( 'bi votos_candidato'[candidato], 'bi votos_candidato'[nr_votavel] )
+    ),
+    [Comparecimento]
+)
 
 % Brancos =
-DIVIDE ( [Votos Brancos], [Comparecimento] )
+DIVIDE (
+    CALCULATE (
+        [Votos Brancos],
+        REMOVEFILTERS ( 'bi votos_candidato'[candidato], 'bi votos_candidato'[nr_votavel] )
+    ),
+    [Comparecimento]
+)
 
 % Nulos =
-DIVIDE ( [Votos Nulos], [Comparecimento] )
+DIVIDE (
+    CALCULATE (
+        [Votos Nulos],
+        REMOVEFILTERS ( 'bi votos_candidato'[candidato], 'bi votos_candidato'[nr_votavel] )
+    ),
+    [Comparecimento]
+)
 
 // Abstenção sobre os aptos (aptos que não compareceram / aptos).
 % Abstencao =

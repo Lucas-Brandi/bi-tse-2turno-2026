@@ -10,7 +10,8 @@ reconstruídas a partir dela, então reexecutar não duplica dados.
 
 from __future__ import annotations
 
-import re
+import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ import pandas as pd
 import psycopg
 
 from etl.db import connect
+from etl.download import CATALOG, FILE_RE, UFS, digest
 
 # Diretórios dentro do container (montados via docker-compose).
 DATA_DIR = Path("/data/raw")
@@ -34,7 +36,10 @@ SRC_COLS = [
     "NM_MUNICIPIO",
     "NR_ZONA",
     "NR_SECAO",
+    "ANO_ELEICAO",
     "NR_TURNO",
+    "CD_CARGO_PERGUNTA",
+    "CD_TIPO_VOTAVEL",
     "DS_CARGO_PERGUNTA",
     "NR_VOTAVEL",
     "NM_VOTAVEL",
@@ -46,25 +51,7 @@ SRC_COLS = [
 ]
 
 # Ordem das colunas na tabela staging.bu_raw (inclui uf_arquivo no fim).
-STAGING_COLS = [
-    "sg_uf",
-    "cd_municipio",
-    "nm_municipio",
-    "nr_zona",
-    "nr_secao",
-    "nr_turno",
-    "ds_cargo_pergunta",
-    "nr_votavel",
-    "nm_votavel",
-    "ds_tipo_votavel",
-    "qt_votos",
-    "qt_aptos",
-    "qt_comparecimento",
-    "qt_abstencoes",
-    "uf_arquivo",
-]
-
-FILE_RE = re.compile(r"^bweb_2t_([A-Z]{2})_.*\.csv$", re.IGNORECASE)
+STAGING_COLS = [column.lower() for column in SRC_COLS] + ["uf_arquivo"]
 
 
 def uf_from_filename(path: Path) -> str:
@@ -80,12 +67,11 @@ def run_sql_file(conn: psycopg.Connection, path: Path) -> None:
     sql = Path(path).read_text(encoding="utf-8")
     with conn.cursor() as cur:
         cur.execute(sql)
-    conn.commit()
     print(f"  SQL aplicado: {path.name}")
 
 
 def copy_chunk(cur: psycopg.Cursor, df: pd.DataFrame) -> None:
-    """Carrega um DataFrame na staging via COPY binário (write_row)."""
+    """Carrega um DataFrame na staging via COPY (write_row)."""
     cols = ", ".join(STAGING_COLS)
     # Troca NaN do pandas por None (NULL do Postgres).
     records = df.where(pd.notna(df), None).itertuples(index=False, name=None)
@@ -105,16 +91,16 @@ def load_csv(conn: psycopg.Connection, path: Path) -> int:
         dtype=str,
         usecols=SRC_COLS,
         chunksize=CHUNK_ROWS,
+        keep_default_na=False,
         quotechar='"',
     )
-    with conn.cursor() as cur:
+    with reader, conn.cursor() as cur:
         for chunk in reader:
             chunk = chunk[SRC_COLS].copy()
             chunk.columns = [c.lower() for c in chunk.columns]
             chunk["uf_arquivo"] = uf
             copy_chunk(cur, chunk)
             total += len(chunk)
-    conn.commit()
     print(f"  {path.name}: {total:,} linhas (UF {uf})")
     return total
 
@@ -138,7 +124,7 @@ def sanity_checks(conn: psycopg.Connection) -> None:
     ):
         print(f"   {tipo:<8} {votos:>15,}")
 
-    print("\nB) Votos válidos por candidato (Brasil):")
+    print("\nB) Votos válidos por candidato na carga:")
     for cand, votos in q(
         conn,
         "SELECT candidato, SUM(qt_votos) AS v FROM bi.votos_candidato "
@@ -166,7 +152,7 @@ def sanity_checks(conn: psycopg.Connection) -> None:
         flag = "OK" if diff == 0 else f"DIVERGE ({diff})"
         print(f"   {uf:<4} {flag}")
 
-    print("\nE) Totais Brasil:")
+    print("\nE) Total da carga, incluindo ZZ quando presente:")
     (aptos, comp, abst) = q(
         conn,
         "SELECT SUM(qt_aptos), SUM(qt_comparecimento), SUM(qt_abstencoes) FROM bi.participacao",
@@ -179,34 +165,72 @@ def sanity_checks(conn: psycopg.Connection) -> None:
 
 
 def main(argv: list[str]) -> int:
-    files = sorted(p for p in DATA_DIR.glob("*.csv") if FILE_RE.match(p.name))
-    if argv:
-        wanted = {a.upper() for a in argv}
-        files = [p for p in files if uf_from_filename(p) in wanted]
-    if not files:
-        print("Nenhum CSV encontrado em", DATA_DIR)
-        return 1
+    """Valida e publica uma carga em uma única transação."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--partial", action="store_true")
+    parser.add_argument("ufs", nargs="*")
+    args = parser.parse_args(argv)
+    wanted = {uf.upper() for uf in args.ufs}
+    if wanted - UFS or (wanted and not args.partial):
+        parser.error("UFs inválidas ou seleção sem --partial")
 
-    conn = connect()
-    try:
-        print("1) Recriando staging...")
+    files = {}
+    for path in sorted(DATA_DIR.glob("*.csv")):
+        uf = uf_from_filename(path)
+        if uf not in UFS:
+            raise ValueError(f"UF inválida: {path.name}")
+        if wanted and uf not in wanted:
+            continue
+        if uf in files:
+            raise ValueError(f"Dois arquivos para {uf}: {files[uf].name}, {path.name}")
+        files[uf] = path
+
+    missing = (wanted or UFS) - files.keys()
+    if not files or (missing and (wanted or not args.partial)):
+        raise ValueError(f"Arquivos ausentes: {', '.join(sorted(missing))}")
+
+    manifest = {}
+    hashes = set()
+    for uf, path in files.items():
+        sha = digest(path)
+        if sha in hashes:
+            raise ValueError(f"Arquivo duplicado por SHA-256: {path.name}")
+        hashes.add(sha)
+        sidecar = path.with_suffix(".csv.json")
+        metadata = json.loads(sidecar.read_text(encoding="utf-8")) if sidecar.exists() else {}
+        if metadata and metadata.get("sha256") != sha:
+            raise ValueError(f"SHA-256 divergente: {path.name}")
+        manifest[uf] = {"arquivo": path.name, "sha256": sha, "catalogo": CATALOG, **metadata}
+
+    with connect() as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(20260201)")
+        if args.partial and conn.execute(
+            "SELECT to_regclass('bi.dim_municipio') IS NOT NULL"
+        ).fetchone()[0]:
+            existing = {row[0] for row in q(conn, "SELECT DISTINCT sg_uf FROM bi.dim_municipio")}
+            if UFS - {"ZZ"} <= existing:
+                raise ValueError("Uma carga parcial não pode substituir uma base nacional")
         run_sql_file(conn, SQL_DIR / "01_staging.sql")
-
-        print(f"2) Carregando {len(files)} arquivo(s) via COPY:")
-        grand = 0
-        for path in files:
-            grand += load_csv(conn, path)
-        print(f"   Total staging: {grand:,} linhas")
-
-        print("3) Construindo tabelas finais (bi.*)...")
+        for uf, path in files.items():
+            manifest[uf]["linhas"] = load_csv(conn, path)
+        run_sql_file(conn, SQL_DIR / "03_sanidade.sql")
+        effective = {row[0] for row in q(
+            conn, "SELECT DISTINCT sg_uf FROM staging.bu_raw WHERE cd_cargo_pergunta = 1"
+        )}
+        if effective != files.keys():
+            raise ValueError(f"Sem registros presidenciais: {sorted(files.keys() - effective)}")
         run_sql_file(conn, SQL_DIR / "02_final_tables.sql")
-
+        conn.execute(
+            "INSERT INTO bi.carga (parcial, arquivos) VALUES (%s, %s::jsonb)",
+            (args.partial or effective != UFS, json.dumps(manifest)),
+        )
         sanity_checks(conn)
-        print("\nETL concluído.")
-        return 0
-    finally:
-        conn.close()
+    print("ETL concluído.")
+    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except (ValueError, OSError, psycopg.Error) as exc:
+        sys.exit(f"Falha na carga: {exc}")

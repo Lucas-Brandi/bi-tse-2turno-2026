@@ -1,0 +1,10 @@
+name: ETL
+on: [push, pull_request]
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env
+      - run: docker compose run --rm etl python -m compileall -q etl
+      - run: docker compose run --rm etl python -m unittest etl.test_load
