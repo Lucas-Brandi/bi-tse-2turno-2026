@@ -1,6 +1,6 @@
 // =====================================================================
 // Medidas DAX — BI Boletim de Urna 2º Turno 2026 (Presidente)
-// Referência para aplicação no modelo. A edição deste arquivo é independente do PBIX.
+// Referência das medidas aplicadas ao modelo do Dashboard.pbix.
 // Tabela host das medidas: 'bi votos_candidato'.
 //
 // Modelo (estrela):
@@ -9,7 +9,7 @@
 //     | Many->One (single)     | Many->One (single)
 //   'bi votos_candidato'     'bi participacao'
 //
-// Hierarquia: 'bi dim_municipio'[Estado - Município] = sg_uf -> nm_municipio
+// Hierarquia: 'bi dim_municipio'[Estado → Município] usa localizações qualificadas.
 //
 // Regra: % Válidos/Brancos/Nulos têm base no Comparecimento;
 //        % Abstenção tem base nos Aptos (abstenção sobre aptos).
@@ -36,6 +36,10 @@ CALCULATE (
     REMOVEFILTERS ( 'bi votos_candidato' ),
     'bi dim_municipio'[sg_uf] <> "ZZ"
 )
+
+// Apresentação do valor fixo com separadores brasileiros, sem escala em milhões.
+Votos no Brasil (sem exterior) =
+FORMAT ( [Total de Votos Brasil Territorial], "#,0", "pt-BR" )
 
 // ---------- Pasta: Participação ----------
 

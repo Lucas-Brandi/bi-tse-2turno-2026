@@ -84,17 +84,23 @@ Os 423 eleitores de seções não instaladas constam separadamente na totalizaç
 
 ## Power BI Desktop
 
-Abra `powerbi/Dashboard.pbix` e atualize a origem PostgreSQL
-`localhost:5432`, banco `tse_2t_2026`, com as credenciais locais do `.env`.
-O PBIX original abriu com dados em cache. A atualização pede autenticação
-no PostgreSQL e o Azure Maps pede entrada em uma conta no Power BI Desktop.
-A atualização do cache, as interações e o funcionamento do mapa ainda precisam
-ser homologados. O PBIX inclui o pacote personalizado Text Filter.
+Abra `powerbi/Dashboard.pbix` no Power BI Desktop. O relatório está em modo
+Import e contém os dados dos 28 boletins da homologação. Para uma nova
+atualização, conecte a origem PostgreSQL a `localhost:5432`, banco
+`tse_2t_2026`, e use as credenciais locais do `.env`. O Azure Maps requer
+uma sessão do Power BI Desktop com acesso ao visual.
 
-Use `powerbi/medidas.dax` como referência para o modelo. O cartão especificado
-para Brasil territorial deve ser fixo e usar `Total de Votos Brasil Territorial`,
-excluindo ZZ. O cartão existente exibe a medida original. Os relacionamentos
-do modelo usam `cd_municipio`, cuja unicidade é verificada na dimensão.
+O cartão **Votos no Brasil (sem exterior)** mostra os 127.854.631 votos
+territoriais e permanece fixo durante as seleções. O mapa exclui ZZ e abre
+no nível estadual, com nomes de estados qualificados por Brasil e descida
+para municípios. A pizza e a comparação por UF incluem o exterior na
+visão geral, identificado como ZZ no gráfico por UF.
+
+A segmentação **Município e UF** distingue nomes homônimos. Use **Buscar
+município** (Text Filter) para pesquisa parcial e a borracha de cada filtro
+para limpar a seleção. A consulta DAX salva no PBIX permite reproduzir a
+conferência nacional, por candidato e para seis municípios de referência.
+As medidas do modelo estão descritas em `powerbi/medidas.dax`.
 
 ## Testes
 
