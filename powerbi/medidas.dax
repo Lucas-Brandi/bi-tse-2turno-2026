@@ -1,0 +1,70 @@
+// =====================================================================
+// Medidas DAX — BI Boletim de Urna 2º Turno 2026 (Presidente)
+// Criadas no modelo "Dashboard" via Power BI Modeling MCP.
+// Tabela host das medidas: 'bi votos_candidato'.
+//
+// Modelo (estrela):
+//   'bi dim_municipio'   (dimensão: sg_uf, cd_municipio, nm_municipio, ...)
+//     ^                        ^
+//     | Many->One (single)     | Many->One (single)
+//   'bi votos_candidato'     'bi participacao'
+//
+// Hierarquia: 'bi dim_municipio'[Estado - Município] = sg_uf -> nm_municipio
+//
+// Regra: % Válidos/Brancos/Nulos têm base no Comparecimento;
+//        % Abstenção tem base nos Aptos (abstenção sobre aptos).
+// =====================================================================
+
+// ---------- Pasta: Votos ----------
+
+Total de Votos =
+SUM ( 'bi votos_candidato'[qt_votos] )
+
+Votos Validos =
+CALCULATE ( [Total de Votos], 'bi votos_candidato'[tipo_voto] = "Válido" )
+
+Votos Brancos =
+CALCULATE ( [Total de Votos], 'bi votos_candidato'[tipo_voto] = "Branco" )
+
+Votos Nulos =
+CALCULATE ( [Total de Votos], 'bi votos_candidato'[tipo_voto] = "Nulo" )
+
+// ---------- Pasta: Participação ----------
+
+Comparecimento =
+SUM ( 'bi participacao'[qt_comparecimento] )
+
+Aptos =
+SUM ( 'bi participacao'[qt_aptos] )
+
+Abstencoes =
+SUM ( 'bi participacao'[qt_abstencoes] )
+
+// ---------- Pasta: Percentuais ----------
+
+% Validos =
+DIVIDE ( [Votos Validos], [Comparecimento] )
+
+% Brancos =
+DIVIDE ( [Votos Brancos], [Comparecimento] )
+
+% Nulos =
+DIVIDE ( [Votos Nulos], [Comparecimento] )
+
+// Abstenção sobre os aptos (aptos que não compareceram / aptos).
+% Abstencao =
+DIVIDE ( [Abstencoes], [Aptos] )
+
+// Participação do candidato nos votos válidos da UF corrente.
+// O contexto de UF vem do eixo/segmentação sobre 'bi dim_municipio'[sg_uf];
+// o denominador remove apenas o filtro de candidato, mantendo a UF.
+% do Candidato por UF =
+VAR _validos_candidato = [Votos Validos]
+VAR _validos_uf =
+    CALCULATE (
+        [Votos Validos],
+        REMOVEFILTERS ( 'bi votos_candidato'[candidato] ),
+        REMOVEFILTERS ( 'bi votos_candidato'[nr_votavel] )
+    )
+RETURN
+    DIVIDE ( _validos_candidato, _validos_uf )

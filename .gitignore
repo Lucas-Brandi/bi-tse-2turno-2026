@@ -1,0 +1,32 @@
+# Segredos e ambiente local
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Volumes do Postgres (dados do container, não versionar)
+pgdata/
+postgres_data/
+
+# Power BI (arquivo de trabalho local, pode ser grande)
+*.pbix.tmp
+
+# Temporários / SO / editor
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.vscode/
+
+# -----------------------------------------------------------------------------
+# DADOS: os CSVs públicos do TSE SÃO versionados (uso acadêmico).
+# NÃO ignore data/ nem os CSVs.
+# Exceção: arquivos acima do limite de 100 MB do GitHub são ignorados e
+# documentados no README (baixar separadamente no portal do TSE).
+# -----------------------------------------------------------------------------
+data/raw/bweb_2t_SP_261020260742.csv
