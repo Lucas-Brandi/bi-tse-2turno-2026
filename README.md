@@ -95,6 +95,12 @@ Sem framework web: o Power BI conecta direto no Postgres.
 - Os CSVs do TSE em `data/raw/` (os versionados já vêm no repo; veja
   [Dados](#dados) sobre arquivos grandes que precisam ser baixados à parte).
 
+> **Não é preciso instalar Python nem as bibliotecas localmente.** O ETL roda
+> dentro do container `etl`, que instala o `requirements.txt` durante o build da
+> imagem (`docker compose` cuida disso). Basta ter Docker. A instalação manual
+> do `requirements.txt` só é necessária se você optar por rodar o ETL fora do
+> Docker, contra um Postgres local.
+
 ---
 
 ## Como rodar
@@ -118,6 +124,57 @@ e conferência das identidades contábeis).
 
 O Power BI Desktop conecta em `localhost:5432`, banco `tse_2t_2026` (ou o valor
 definido no `.env`), e lê as tabelas do schema `bi`.
+
+---
+
+## Conectar o Power BI Desktop ao Postgres
+
+Depois de subir o banco e rodar o ETL, importe as tabelas no Power BI Desktop
+para então montar os gráficos.
+
+> O conector PostgreSQL do Power BI pode pedir o provedor **Npgsql** na primeira
+> vez. Se aparecer esse aviso, instale o Npgsql (link indicado pelo próprio
+> Power BI) e reinicie o Power BI Desktop.
+
+1. Abra o **Power BI Desktop**.
+2. **Página Inicial → Obter dados → Banco de dados PostgreSQL**
+   (*Home → Get data → PostgreSQL database*).
+3. Preencha:
+   - **Servidor** (*Server*): `localhost:5432`
+   - **Banco de dados** (*Database*): `tse_2t_2026`
+     (ou o valor de `POSTGRES_DB` no seu `.env`).
+4. Em **Modo de Conectividade de Dados**, escolha **Importar** (*Import*) — o
+   volume é pequeno porque os dados já vêm agregados.
+5. Credenciais (aba **Banco de dados**):
+   - **Usuário**: `tse`
+   - **Senha**: `tse_local_2026`
+     (valores padrão do `.env.example`; ajuste se mudou o `.env`).
+6. No **Navegador** (*Navigator*), marque as três tabelas do schema `bi`:
+   - `bi dim_municipio`
+   - `bi votos_candidato`
+   - `bi participacao`
+7. Clique em **Carregar** (*Load*).
+
+> **Já existe um `Dashboard.pbix` no repositório** com o modelo pronto
+> (relacionamentos, hierarquia Estado → Município e as 12 medidas DAX). Ao abrir
+> esse arquivo basta **atualizar** (*Refresh*) para recarregar os dados do seu
+> Postgres local; não é preciso reimportar as tabelas nem recriar as medidas.
+> Se você montar o modelo do zero num `.pbix` novo, confira os relacionamentos
+> (`votos_candidato` e `participacao` → `dim_municipio` por `cd_municipio`,
+> Muitos-para-Um, direção única) e cole as medidas de
+> [`powerbi/medidas.dax`](powerbi/medidas.dax).
+
+### Preparar o mapa (categoria geográfica)
+
+Antes de criar o mapa, marque as colunas de `bi dim_municipio` como geográficas
+(senão o Power BI não localiza no mapa):
+
+- `sg_uf` → **Ferramentas de coluna → Categoria de dados → Estado ou Província**
+  (*State or Province*).
+- `nm_municipio` → **Categoria de dados → Cidade** (*City*).
+
+Depois é só montar os cinco visuais descritos em
+[Dashboard (visuais)](#dashboard-visuais).
 
 ---
 
