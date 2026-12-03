@@ -30,3 +30,7 @@ Thumbs.db
 # documentados no README (baixar separadamente no portal do TSE).
 # -----------------------------------------------------------------------------
 data/raw/bweb_2t_SP_261020260742.csv
+data/raw/bweb_2t_PE_*.csv
+data/raw/bweb_2t_RJ_*.csv
+data/raw/bweb_2t_SP_*.csv
+data/raw/*.csv.json

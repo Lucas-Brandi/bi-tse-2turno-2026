@@ -1,6 +1,6 @@
 // =====================================================================
 // Medidas DAX — BI Boletim de Urna 2º Turno 2026 (Presidente)
-// Criadas no modelo "Dashboard" via Power BI Modeling MCP.
+// Referência das medidas aplicadas ao modelo do Dashboard.pbix.
 // Tabela host das medidas: 'bi votos_candidato'.
 //
 // Modelo (estrela):
@@ -9,7 +9,7 @@
 //     | Many->One (single)     | Many->One (single)
 //   'bi votos_candidato'     'bi participacao'
 //
-// Hierarquia: 'bi dim_municipio'[Estado - Município] = sg_uf -> nm_municipio
+// Hierarquia: 'bi dim_municipio'[Estado → Município] usa localizações qualificadas.
 //
 // Regra: % Válidos/Brancos/Nulos têm base no Comparecimento;
 //        % Abstenção tem base nos Aptos (abstenção sobre aptos).
@@ -29,6 +29,18 @@ CALCULATE ( [Total de Votos], 'bi votos_candidato'[tipo_voto] = "Branco" )
 Votos Nulos =
 CALCULATE ( [Total de Votos], 'bi votos_candidato'[tipo_voto] = "Nulo" )
 
+Total de Votos Brasil Territorial =
+CALCULATE (
+    [Total de Votos],
+    REMOVEFILTERS ( 'bi dim_municipio' ),
+    REMOVEFILTERS ( 'bi votos_candidato' ),
+    'bi dim_municipio'[sg_uf] <> "ZZ"
+)
+
+// Apresentação do valor fixo com separadores brasileiros, sem escala em milhões.
+Votos no Brasil (sem exterior) =
+FORMAT ( [Total de Votos Brasil Territorial], "#,0", "pt-BR" )
+
 // ---------- Pasta: Participação ----------
 
 Comparecimento =
@@ -38,18 +50,36 @@ Aptos =
 SUM ( 'bi participacao'[qt_aptos] )
 
 Abstencoes =
-SUM ( 'bi participacao'[qt_abstencoes] )
+[Aptos] - [Comparecimento]
 
 // ---------- Pasta: Percentuais ----------
 
 % Validos =
-DIVIDE ( [Votos Validos], [Comparecimento] )
+DIVIDE (
+    CALCULATE (
+        [Votos Validos],
+        REMOVEFILTERS ( 'bi votos_candidato'[candidato], 'bi votos_candidato'[nr_votavel] )
+    ),
+    [Comparecimento]
+)
 
 % Brancos =
-DIVIDE ( [Votos Brancos], [Comparecimento] )
+DIVIDE (
+    CALCULATE (
+        [Votos Brancos],
+        REMOVEFILTERS ( 'bi votos_candidato'[candidato], 'bi votos_candidato'[nr_votavel] )
+    ),
+    [Comparecimento]
+)
 
 % Nulos =
-DIVIDE ( [Votos Nulos], [Comparecimento] )
+DIVIDE (
+    CALCULATE (
+        [Votos Nulos],
+        REMOVEFILTERS ( 'bi votos_candidato'[candidato], 'bi votos_candidato'[nr_votavel] )
+    ),
+    [Comparecimento]
+)
 
 // Abstenção sobre os aptos (aptos que não compareceram / aptos).
 % Abstencao =

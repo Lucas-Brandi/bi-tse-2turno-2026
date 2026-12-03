@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 
 import psycopg
+from psycopg.conninfo import make_conninfo
 
 
 def get_dsn() -> str:
@@ -14,7 +15,7 @@ def get_dsn() -> str:
     user = os.environ["POSTGRES_USER"]
     password = os.environ["POSTGRES_PASSWORD"]
     dbname = os.environ["POSTGRES_DB"]
-    return f"host={host} port={port} dbname={dbname} user={user} password={password}"
+    return make_conninfo(host=host, port=port, dbname=dbname, user=user, password=password)
 
 
 def connect() -> psycopg.Connection:
